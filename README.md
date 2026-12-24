@@ -15,6 +15,11 @@ The supplied fusion configuration reports MAE 0.571, RMSE 0.910, and R² 0.779. 
 
 The dashboard loads a two-layer LSTM for 12-week temporal patterns and a Random Forest for LGA-level spatial vulnerability. It combines their outputs using the fusion configuration in `models/fusion_config.json`, then displays predicted cases, risk categories, alerts, trends, monthly previews, and an LGA map.
 
+The project also includes a bounded adaptive alert-memory component in
+`dashboard/adaptive_alerts.py`. It records prediction experiences per LGA and
+returns evidence, stability, and uncertainty metadata for review. It does not
+alter the RF-LSTM prediction or silently change a risk category.
+
 ## Live weather and model integration
 
 The dashboard calls the no-key Open-Meteo Forecast API for all 18 LGA representative points. Daily rainfall, mean temperature, and mean humidity are aggregated into ISO epidemiological weeks. The application derives the original raw-to-model affine transformations from the overlapping `master_dataset.csv` and `engineered_dataset.csv` records; all 14 weather transformations reproduce the saved model features with R² = 1.0. Matching API weeks are overlaid on the 12-week LSTM input sequence.
