@@ -17,6 +17,7 @@ from live_weather import (
     build_weather_calibration,
     fetch_live_weekly_weather,
 )
+from adaptive_alerts import AdaptiveAlertMemory
 
 try:
     import geopandas as gpd
@@ -64,7 +65,7 @@ st.markdown("""
     }
     .low-risk {
         color: #ffffff;
-        background-color: 008000;
+        background-color: #008000;
         padding: 10px;
         border-radius: 8px;
         border-left: 4px solid #2ecc71;
@@ -97,7 +98,7 @@ MONTH_NAMES = {
 RISK_COLORS = {
     "High"  : "#E74C3C",
     "Medium": "#F39C12",
-    "Low"   : "008000"
+    "Low"   : "#008000"
 }
 
 # ── LSTM MODEL ────────────────────────────────────────────────────
@@ -243,6 +244,12 @@ def load_live_weather_data():
     shape_path = SHAPES_DIR / "ondo_lgas.shp"
     boundaries = gpd.read_file(shape_path)
     return fetch_live_weekly_weather(boundaries)
+
+
+@st.cache_resource
+def load_alert_memory():
+    """Keep bounded alert history for this dashboard process."""
+    return AdaptiveAlertMemory(limit_per_lga=12)
 
 # ── PREDICTION FUNCTION ───────────────────────────────────────────
 def predict_week(
@@ -625,6 +632,22 @@ with st.spinner(
         weather_calibration=weather_calibration,
     )
 
+alert_memory = load_alert_memory()
+adaptive_rows = []
+for row in predictions.itertuples(index=False):
+    summary = alert_memory.observe(
+        event_id=f"{selected_year}-W{selected_week:02d}-{row.lga}",
+        lga=row.lga,
+        period=f"{selected_year}-W{selected_week:02d}",
+        predicted_cases=float(row.predicted_cases),
+        risk_level=row.risk_level,
+        source=weather_mode_label,
+    )
+    adaptive_rows.append(summary)
+predictions["evidence_count"] = [row["evidence_count"] for row in adaptive_rows]
+predictions["alert_uncertainty"] = [row["uncertainty"] for row in adaptive_rows]
+predictions["review_recommendation"] = [row["recommendation"] for row in adaptive_rows]
+
 live_lga_count = int((predictions["live_weather_weeks"] > 0).sum())
 if live_lga_count:
     st.success(
@@ -748,12 +771,30 @@ st.subheader(f"📋 All 18 LGA Predictions")
 
 # Safely create display_df (prevent NameError if predictions is empty or missing)
 try:
-    display_df = predictions[["lga","predicted_cases","risk_score","risk_level"]].copy()
+    display_df = predictions[
+        [
+            "lga",
+            "predicted_cases",
+            "risk_score",
+            "risk_level",
+            "evidence_count",
+            "alert_uncertainty",
+            "review_recommendation",
+        ]
+    ].copy()
 except (NameError, KeyError, AttributeError):
     # Fallback in case predictions isn't defined or has wrong structure
     display_df = pd.DataFrame(columns=["LGA","Predicted Cases","Risk Score","Risk Level"])
 
-display_df.columns = ["LGA","Predicted Cases","Risk Score","Risk Level"]
+display_df.columns = [
+    "LGA",
+    "Predicted Cases",
+    "Risk Score",
+    "Risk Level",
+    "Memory Evidence",
+    "Alert Uncertainty",
+    "Review Recommendation",
+]
 display_df.index = range(1, len(display_df)+1)
 
 def color_risk(val):
